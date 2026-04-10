@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart Backup System</title>
+
+<style>
+body {
+    font-family: 'Segoe UI', sans-serif;
+    background: linear-gradient(135deg, #0f172a, #1e293b);
+    color: white;
+    margin: 0;
+}
+
+.container {
+    max-width: 800px;
+    margin: 40px auto;
+}
+
+.card {
+    background: rgba(255,255,255,0.05);
+    backdrop-filter: blur(10px);
+    padding: 20px;
+    margin-bottom: 20px;
+    border-radius: 15px;
+    box-shadow: 0 0 20px rgba(0,0,0,0.3);
+}
+
+h1 {
+    text-align: center;
+    color: #38bdf8;
+}
+
+button {
+    background: #38bdf8;
+    border: none;
+    padding: 10px 15px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: 0.2s;
+    margin-left: 5px;
+}
+
+button:hover {
+    transform: scale(1.05);
+    background: #0ea5e9;
+}
+
+.delete-btn {
+    background: #ef4444;
+}
+
+.delete-btn:hover {
+    background: #dc2626;
+}
+
+input {
+    padding: 8px;
+    border-radius: 6px;
+    border: none;
+    margin-right: 10px;
+}
+
+.version {
+    background: #334155;
+    padding: 12px;
+    margin-top: 10px;
+    border-radius: 8px;
+}
+
+.file-box {
+    background: #1e293b;
+    padding: 12px;
+    margin-top: 10px;
+    border-radius: 8px;
+}
+
+.message {
+    margin-top: 10px;
+    color: #22c55e;
+    font-weight: bold;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h1>🚀 Smart Backup System</h1>
+
+    <!-- Upload -->
+    <div class="card">
+        <h3>Upload File</h3>
+        <input type="file" id="fileInput">
+        <button onclick="upload()">Upload</button>
+        <p id="msg" class="message"></p>
+    </div>
+
+    <!-- History -->
+    <div class="card">
+        <h3>File History</h3>
+        <input type="number" id="fileId" placeholder="Enter File ID">
+        <button onclick="history()">Show History</button>
+        <div id="list"></div>
+    </div>
+
+    <!-- 🆕 All Files -->
+    <div class="card">
+        <h3>All Files</h3>
+        <button onclick="loadAllFiles()">Load All Files</button>
+        <div id="allFiles"></div>
+    </div>
+</div>
+
+<script>
+const URL = "http://127.0.0.1:5000";
+
+
+// ✅ Upload
+async function upload() {
+    let file = document.getElementById("fileInput").files[0];
+
+    if (!file) {
+        alert("⚠️ Please select a file");
+        return;
+    }
+
+    let form = new FormData();
+    form.append("file", file);
+
+    document.getElementById("msg").innerText = "Uploading... ⏳";
+
+    try {
+        let res = await fetch(URL + "/upload", {
+            method: "POST",
+            body: form
+        });
+
+        let data = await res.json();
+
+        document.getElementById("msg").innerText =
+            `${data.message} | File ID: ${data.file_id || "N/A"}`;
+
+    } catch (err) {
+        document.getElementById("msg").innerText = "❌ Upload failed";
+    }
+}
+
+
+// ✅ History
+async function history() {
+    let id = document.getElementById("fileId").value;
+
+    if (!id) {
+        alert("⚠️ Enter File ID");
+        return;
+    }
+
+    let list = document.getElementById("list");
+    list.innerHTML = "Loading... ⏳";
+
+    try {
+        let res = await fetch(URL + "/history/" + id);
+        let data = await res.json();
+
+        list.innerHTML = "";
+
+        if (data.error) {
+            list.innerHTML = `<p>${data.error}</p>`;
+            return;
+        }
+
+        data.forEach(v => {
+            let div = document.createElement("div");
+            div.className = "version";
+
+            div.innerHTML = `
+                📄 <b>${v.filename}</b> 
+                | 🔢 v${v.version} 
+                | 🕒 ${v.timestamp}
+
+                <div style="margin-top:10px;">
+                    <button onclick="downloadFile(${id}, ${v.version})">Download</button>
+                    <button class="delete-btn" onclick="deleteVersion(${id}, ${v.version})">Delete</button>
+                </div>
+            `;
+
+            list.appendChild(div);
+        });
+
+    } catch (err) {
+        list.innerHTML = "❌ Failed to load history";
+    }
+}
+
+
+// ✅ Download
+function downloadFile(id, v) {
+    const link = document.createElement("a");
+    link.href = `${URL}/restore/${id}/${v}`;
+    link.download = "";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+}
+
+
+// 🔥 Delete
+async function deleteVersion(id, v) {
+    let confirmDelete = confirm(`Delete version ${v}?`);
+
+    if (!confirmDelete) return;
+
+    try {
+        let res = await fetch(`${URL}/delete/${id}/${v}`, {
+            method: "DELETE"
+        });
+
+        let data = await res.json();
+
+        alert(data.message);
+
+        history(); // refresh
+
+    } catch (err) {
+        alert("❌ Delete failed");
+    }
+}
+
+
+// 🆕 Load All Files
+async function loadAllFiles() {
+    let container = document.getElementById("allFiles");
+    container.innerHTML = "Loading... ⏳";
+
+    try {
+        let res = await fetch(URL + "/all-files");
+        let data = await res.json();
+
+        container.innerHTML = "";
+
+        data.forEach(file => {
+            let div = document.createElement("div");
+            div.className = "file-box";
+
+            let versionsHTML = file.versions.map(v =>
+                `🔢 v${v.version} | 🕒 ${v.timestamp}`
+            ).join("<br>");
+
+            div.innerHTML = `
+                📄 <b>${file.filename}</b> (ID: ${file.file_id})
+                <br><br>
+                ${versionsHTML}
+            `;
+
+            container.appendChild(div);
+        });
+
+    } catch (err) {
+        container.innerHTML = "❌ Failed to load files";
+    }
+}
+</script>
+
+</body>
+</html>
